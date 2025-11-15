@@ -1,0 +1,228 @@
+
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Neon Heart with Particles</title>
+<style>
+  :root{ --bg:#0b0320; --panel:#3a0f63; --accent:#ff66ff; }
+  html,body{ height:100%; margin:0; background:linear-gradient(180deg,#070216 0%, #0b0320 60%); font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial; color:#fff; }
+  .wrap{ display:flex; align-items:center; justify-content:center; height:100vh; gap:24px; flex-direction:column; }
+  canvas{ background:transparent; display:block; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.6); }
+  .panel{ text-align:center; margin-top:8px; }
+  h1{ font-size:18px; margin:0 0 6px 0; letter-spacing:1px; color:#ffd6ff; text-shadow:0 2px 6px rgba(255,102,255,0.12); }
+  p{ margin:0; font-size:13px; opacity:0.8; color:#d8b6e8; }
+  a.button{ display:inline-block; margin-top:10px; padding:8px 12px; border-radius:8px; background:linear-gradient(90deg,#7b2eff,#ff6fe8); text-decoration:none; color:white; font-weight:600; box-shadow:0 6px 20px rgba(123,46,255,0.18); }
+  footer{ position:fixed; bottom:14px; width:100%; text-align:center; font-size:12px; color:#bba3cf; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="c" width="900" height="540"></canvas>
+  <div class="panel">
+    <h1>Nguyễn Thị Ngọc Ánh xem nèeee</h1>
+    <p>Nhấn để tạm dừng / tiếp tục. cuộn chuột để thay đổi tốc độ vẽ.</p>
+    <div style="margin-top:8px;">
+      <a class="button" id="download">Xem chút ảnh kỉ niệm</a>
+    </div>
+  </div>
+</div>
+<footer>Design by Phùng Đức Anh</footer>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W = canvas.width = Math.min(1100, window.innerWidth - 40);
+  let H = canvas.height = Math.min(700, Math.round(window.innerHeight * 0.72));
+  const DPR = Math.max(1, window.devicePixelRatio || 1);
+  canvas.width = W * DPR; canvas.height = H * DPR; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.scale(DPR, DPR);
+
+  // heart parametric curve function (classic)
+  function heart(t, scale=1, cx=W/2, cy=H/2 - 20) {
+    // t in [0, 2PI]
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+    return { x: cx + scale * x, y: cy - scale * y };
+  }
+
+  // parameters
+  let scale = Math.min(W, H) / 40; // adjust heart size
+  let t = 0;
+  let speed = 0.015; // curve drawing speed
+  let paused = false;
+  let trail = [];
+  const particles = [];
+  const MAX_PARTICLES = 600;
+
+  // utility
+  function rand(min=0, max=1){ return Math.random()*(max-min)+min; }
+
+  // create particles emitted from the drawing point
+  function emit(x,y,dir, count=6){
+    for(let i=0;i<count;i++){
+      if(particles.length > MAX_PARTICLES) particles.shift();
+      const angle = dir + rand(-1.5,1.5);
+      const speedP = rand(0.3,3.6);
+      const life = rand(40,150);
+      particles.push({
+        x, y,
+        vx: Math.cos(angle)*speedP + rand(-0.6,0.6),
+        vy: Math.sin(angle)*speedP + rand(-0.6,0.6),
+        r: rand(0.6,2.8),
+        life, age:0,
+        hue: rand(280,330),
+        alpha: rand(0.6,1)
+      });
+    }
+  }
+
+  // draw neon glow at a point
+  function drawGlow(x,y, radius){
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for(let i=0;i<4;i++){
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(255,180,255,' + (0.08/(i+1)) + ')';
+      ctx.shadowBlur = (i+1) * radius * 0.9;
+      ctx.shadowColor = 'rgba(255,120,255,0.9)';
+      ctx.arc(x, y, radius* (1.6 - 0.3*i), 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // draw the traced neon stroke
+  function drawStroke(pathPoints){
+    if(pathPoints.length < 2) return;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.globalCompositeOperation = 'lighter';
+
+    // thick blurred band
+    ctx.beginPath();
+    ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+    for(let p of pathPoints) ctx.lineTo(p.x, p.y);
+    ctx.lineWidth = 24;
+    ctx.strokeStyle = 'rgba(120,10,120,0.06)';
+    ctx.stroke();
+
+    // medium bright
+    ctx.beginPath();
+    ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+    for(let p of pathPoints) ctx.lineTo(p.x, p.y);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(255,100,240,0.26)';
+    ctx.stroke();
+
+    // core bright line
+    ctx.beginPath();
+    ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+    for(let p of pathPoints) ctx.lineTo(p.x, p.y);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(255,220,255,0.98)';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // animation loop
+  function loop(){
+    if(!paused) {
+      // advance t, loop around
+      t += speed;
+      if(t > Math.PI*2) t -= Math.PI*2;
+      // compute point on heart
+      const pt = heart(t, scale);
+      trail.push({ x: pt.x, y: pt.y, t: Date.now() });
+      if(trail.length>120) trail.shift();
+
+      // emit particles from current point roughly outward normal (approx radial from center)
+      const cx = W/2, cy = H/2 - 20;
+      const dir = Math.atan2(pt.y - cy, pt.x - cx);
+      emit(pt.x, pt.y, dir, Math.round(rand(3,8)));
+    }
+
+    // fade background slightly to create trailing
+    ctx.clearRect(0,0,W,H);
+    // subtle radial backdrop
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, '#0b0320');
+    g.addColorStop(1, '#10021a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,W,H);
+
+    // draw some faint floating specks (ambient)
+    for(let i=0;i<6;i++){
+      ctx.beginPath();
+      const ax = (i*71 + (Date.now()%10000)/50) % W;
+      const ay = ((i*131 + (Date.now()%7000)/30) % H);
+      ctx.fillStyle = 'rgba(200,150,255,0.03)';
+      ctx.arc(ax, ay, 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // draw trail stroke (take last N points)
+    drawStroke(trail.slice(Math.max(0, trail.length-140)));
+
+    // draw particles
+    for(let i = particles.length-1; i>=0; i--){
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.998;
+      p.vy *= 0.998;
+      p.age++;
+      p.alpha *= 0.995;
+      // gravity slight
+      p.vy += 0.01;
+      // draw
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r*6);
+      grad.addColorStop(0, `hsla(${p.hue},95%,70%,${Math.max(0,p.alpha)})`);
+      grad.addColorStop(0.5, `hsla(${p.hue},85%,60%,${Math.max(0,p.alpha*0.6)})`);
+      grad.addColorStop(1, `rgba(120,30,130,0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r*3, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+      if(p.age > p.life || p.alpha < 0.01) particles.splice(i,1);
+    }
+
+    // small highlight at tip of current trailing point
+    if(trail.length){
+      const cur = trail[trail.length-1];
+      drawGlow(cur.x, cur.y, 6 + Math.sin(Date.now()/120)*1.2);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // start loop
+  loop();
+
+  // interactions
+  canvas.addEventListener('click', ()=> { paused = !paused; });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = Math.sign(e.deltaY);
+    speed = Math.max(0.002, Math.min(0.06, speed - delta*0.004));
+  }, { passive:false });
+  window.addEventListener('resize', ()=> location.reload());
+
+  // download link (offers the same file)
+  const imageURL = "https://drive.google.com/file/d/1TMAOZLJgMsgixlSx6LwcegnTSrujvCkO/view?usp=drive_link"; // <<< ĐỔI LINK ẢNH TẠI ĐÂY
+
+  document.getElementById('download').href = imageURL;
+  document.getElementById('download').addEventListener('click', (e)=>{
+    e.preventDefault();
+    window.open(imageURL, '_blank');
+  });
+})();
+</script>
+</body>
+</html>
